@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Budgeting - Finance System</title>
+    <link rel="stylesheet" href="css/modern-style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body>
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <a href="dashboard.html" class="home-icon" title="Return to Dashboard">
+                <i class="fas fa-home"></i>
+            </a>
+            <div class="notification-icon">
+                <i class="fas fa-bell"></i>
+                <span class="notification-badge">0</span>
+            </div>
+        </div>
+        <nav class="nav-menu">
+            <ul>
+                <li><a href="dashboard.html">
+                    <i class="fas fa-chart-pie"></i>Dashboard
+                </a></li>
+                <li><a href="general-ledger.html">
+                    <i class="fas fa-book"></i>General Ledger
+                </a></li>
+                <li><a href="tax-management.html">
+                    <i class="fas fa-file-invoice-dollar"></i>Tax Management
+                </a></li>
+                <li><a href="budgeting.html" class="active">
+                    <i class="fas fa-coins"></i>Budgeting
+                </a></li>
+                <li><a href="asset-management.html">
+                    <i class="fas fa-building"></i>Asset Management
+                </a></li>
+                <li><a href="payables-receivables.html">
+                    <i class="fas fa-exchange-alt"></i>AP/AR
+                </a></li>
+                <li><a href="payroll.html">
+                    <i class="fas fa-users"></i>Payroll
+                </a></li>
+                <li><a href="stock-movement.html">
+                    <i class="fas fa-boxes"></i>Stock Movement
+                </a></li>
+            </ul>
+        </nav>
+    </div>
+
+    <div class="main-content">
+        <div class="container">
+            <div class="grid">
+                <!-- Budget Overview -->
+                <div class="card">
+                    <h2><i class="fas fa-chart-pie"></i> Budget Overview</h2>
+                    <div id="budget-overview">Loading...</div>
+                </div>
+
+                <!-- Department Budgets -->
+                <div class="card">
+                    <h2><i class="fas fa-sitemap"></i> Department Budgets</h2>
+                    <div id="department-budgets">Loading...</div>
+                </div>
+
+                <!-- Budget vs Actual -->
+                <div class="card">
+                    <h2><i class="fas fa-balance-scale"></i> Budget vs Actual</h2>
+                    <div id="budget-actual">Loading...</div>
+                </div>
+
+                <!-- Recent Budget Activities -->
+                <div class="card">
+                    <h2><i class="fas fa-history"></i> Recent Activities</h2>
+                    <div id="budget-activities">Loading...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notification Panel -->
+    <div class="notification-panel">
+        <div class="notification-header">
+            <h3>Notifications</h3>
+        </div>
+        <div id="notification-list"></div>
+    </div>
+
+    <script src="js/notifications.js"></script>
+    <script src="js/budgeting.js"></script>
+</body>
+</html>

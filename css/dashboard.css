@@ -1,0 +1,15 @@
+.graphbox{
+    position: relative;
+    width: 100%;
+    padding: 20px;
+    display: grid;
+    grid-template-columns: 2px 2px;
+
+}
+.graphbox .box{
+    background: #000;
+    position: relative;
+    padding: 20px;
+    width: 100%;
+    box-shadow: 0 0px 25px rgba(0,0,0,0,.05);
+}
