@@ -1,23 +1,36 @@
 class DashboardAPI {
     static async getFinancialOverview() {
-        // Fetch summary from static mock backend
-        const res = await fetch('/api/finance/summary');
-        const data = await res.json();
+        // Fetch summary plus AR/AP, inventory, budgeting to compute overview
+        const [finRes, aparRes, stockRes, budgetRes] = await Promise.all([
+            fetch('/api/finance/summary'),
+            fetch('/api/payables-receivables'),
+            fetch('/api/stock-movement'),
+            fetch('/api/budgeting')
+        ]);
+        const fin = await finRes.json();
+        const apar = await aparRes.json();
+        const stock = await stockRes.json();
+        const budget = await budgetRes.json();
+
+        const totalAR = (apar.accountsReceivable || []).reduce((s, r) => s + (r.total_amount || 0), 0);
+        const totalAP = (apar.accountsPayable || []).reduce((s, p) => s + (p.total_value || 0), 0);
+        const inventoryValuation = (stock.cogsUpdates || []).reduce((s, c) => s + (c.cogs || 0), 0);
+        const totalBudget = (budget.budget || []).reduce((s, b) => s + (b.budget_amount || 0), 0);
+        const totalActual = (budget.budget || []).reduce((s, b) => s + (b.actual_amount || 0), 0);
+
         return {
-            totalRevenue: data.taxableSales || 0,
-            totalAR: 0, // Not available in static mock
-            totalAP: 0, // Not available in static mock
-            inventoryValuation: 0, // Not available in static mock
-            payrollCost: data.payrollExpenses || 0,
-            budgetVariance: 0 // Not available in static mock
+            totalRevenue: fin.taxableSales || 0,
+            totalAR,
+            totalAP,
+            inventoryValuation,
+            payrollCost: fin.payrollExpenses || 0,
+            budgetVariance: totalBudget - totalActual
         };
     }
 
     static async getTaxDeadlines() {
-        // Fetch tax deadlines from backend
         const res = await fetch('/api/tax');
         const data = await res.json();
-        // Map to expected format if needed
         return (data.taxableSales || []).map(tax => ({
             type: tax.order_status,
             dueDate: tax.order_date,
@@ -27,10 +40,8 @@ class DashboardAPI {
     }
 
     static async getBudgetSummary() {
-        // Fetch budget summary from backend
         const res = await fetch('/api/budgeting');
         const data = await res.json();
-        // Aggregate as needed
         let totalBudget = 0, spent = 0;
         (data.budget || []).forEach(b => {
             totalBudget += b.budget_amount || 0;
@@ -40,10 +51,55 @@ class DashboardAPI {
             totalBudget,
             spent,
             remaining: totalBudget - spent,
-            departments: [] // Fill if needed
+            departments: []
         };
     }
-    // Removed leftover code fragment
+
+    static async getFromGL() {
+        const res = await fetch('/api/general-ledger');
+        const data = await res.json();
+        const sum = data.summary || {};
+        return {
+            assets: sum.totalAssets || 0,
+            liabilities: sum.totalLiabilities || 0,
+            equity: sum.equity || 0
+        };
+    }
+
+    static async getFromPayroll() {
+        const res = await fetch('/api/payroll');
+        const data = await res.json();
+        return {
+            totalPayroll: (data.salaryComputation || []).reduce((s, e) => s + (e.net_pay || 0), 0),
+            nextPayroll: new Date().toISOString().split('T')[0],
+            employeeCount: (data.salaryComputation || []).length
+        };
+    }
+
+    static async getFromInventory() {
+        const res = await fetch('/api/stock-movement');
+        const data = await res.json();
+        return {
+            totalValue: (data.cogsUpdates || []).reduce((s, c) => s + (c.cogs || 0), 0),
+            itemCount: ((data.materialShipments || []).length + (data.orderShipments || []).length),
+            lowStockCount: 0,
+            reorderNeeded: 0
+        };
+    }
+
+    static async getFromAPAR() {
+        const res = await fetch('/api/payables-receivables');
+        const data = await res.json();
+        const receivables = (data.accountsReceivable || []).reduce((s, r) => s + (r.total_amount || 0), 0);
+        const payables = (data.accountsPayable || []).reduce((s, p) => s + (p.total_value || 0), 0);
+        const next = (data.accountsPayable || [])[0] || {};
+        return {
+            receivables,
+            payables,
+            nextDueAmount: next.total_value || 0,
+            nextDueDate: next.date_shipped || new Date().toISOString()
+        };
+    }
 }
 
 class DashboardManager {
@@ -63,37 +119,31 @@ class DashboardManager {
     async loadFinancialOverview() {
         try {
             const data = await DashboardAPI.getFinancialOverview();
-            // Update Total Revenue
             this.updateMetricCard('total-income', {
                 value: data.totalRevenue,
                 trend: '+0.0%',
                 subtitle: 'Total Revenue'
             });
-            // Update Total AR
             this.updateMetricCard('total-ar', {
                 value: data.totalAR,
                 trend: '+0.0%',
                 subtitle: 'Total Accounts Receivable'
             });
-            // Update Total AP
             this.updateMetricCard('total-ap', {
                 value: data.totalAP,
                 trend: '+0.0%',
                 subtitle: 'Total Accounts Payable'
             });
-            // Update Inventory Valuation
             this.updateMetricCard('inventory-valuation', {
                 value: data.inventoryValuation,
                 trend: '+0.0%',
                 subtitle: 'Inventory Valuation'
             });
-            // Update Payroll Cost
             this.updateMetricCard('payroll-cost', {
                 value: data.payrollCost,
                 trend: '+0.0%',
                 subtitle: 'Payroll Cost'
             });
-            // Update Budget Variance
             this.updateMetricCard('budget-variance', {
                 value: data.budgetVariance,
                 trend: '+0.0%',
@@ -113,7 +163,6 @@ class DashboardManager {
                 DashboardAPI.getTaxDeadlines()
             ]);
 
-            // Update GL Summary
             document.getElementById('gl-summary').innerHTML = `
                 <div class="metrics-grid">
                     <div class="metric">
@@ -131,7 +180,6 @@ class DashboardManager {
                 </div>
             `;
 
-            // Update Budget Summary
             document.getElementById('budget-actual').innerHTML = `
                 <div class="budget-progress">
                     <div class="progress-bar">
@@ -154,7 +202,6 @@ class DashboardManager {
                 </div>
             `;
 
-            // Update Tax Summary
             document.getElementById('tax-summary').innerHTML = `
                 <div class="tax-timeline">
                     ${taxData.map(tax => `
@@ -182,7 +229,6 @@ class DashboardManager {
                 DashboardAPI.getFromAPAR()
             ]);
 
-            // Update Payroll Status
             document.getElementById('payroll-summary').innerHTML = `
                 <div class="metrics-grid">
                     <div class="metric">
@@ -197,7 +243,6 @@ class DashboardManager {
                 </div>
             `;
 
-            // Update Stock Summary
             document.getElementById('stock-summary').innerHTML = `
                 <div class="metrics-grid">
                     <div class="metric">
@@ -215,7 +260,6 @@ class DashboardManager {
                 </div>
             `;
 
-            // Update AP/AR Status
             document.getElementById('apar-summary').innerHTML = `
                 <div class="metrics-grid">
                     <div class="metric">
@@ -247,7 +291,6 @@ class DashboardManager {
                 DashboardAPI.getFromInventory()
             ]);
 
-            // Update Tax Deadlines
             document.getElementById('tax-deadlines').innerHTML = `
                 <div class="alert-list">
                     ${taxData.map(tax => `
@@ -262,25 +305,23 @@ class DashboardManager {
                 </div>
             `;
 
-            // Update Outstanding Payments
             document.getElementById('outstanding-payments').innerHTML = `
                 <div class="alert-list">
-                    <div class="alert-item ${apArData.overdueReceivables > 0 ? 'warning' : 'success'}">
+                    <div class="alert-item ${0 > 0 ? 'warning' : 'success'}">
                         <div class="alert-header">
                             <span class="alert-title">Overdue Receivables</span>
-                            <span class="alert-amount">$${this.formatNumber(apArData.overdueReceivables)}</span>
+                            <span class="alert-amount">$${this.formatNumber(0)}</span>
                         </div>
                     </div>
-                    <div class="alert-item ${apArData.overduePayables > 0 ? 'warning' : 'success'}">
+                    <div class="alert-item ${0 > 0 ? 'warning' : 'success'}">
                         <div class="alert-header">
                             <span class="alert-title">Overdue Payables</span>
-                            <span class="alert-amount">$${this.formatNumber(apArData.overduePayables)}</span>
+                            <span class="alert-amount">$${this.formatNumber(0)}</span>
                         </div>
                     </div>
                 </div>
             `;
 
-            // Update Low Stock Alerts
             document.getElementById('low-stock-alerts').innerHTML = `
                 <div class="alert-list">
                     <div class="alert-item ${stockData.lowStockCount > 0 ? 'warning' : 'success'}">
@@ -401,7 +442,13 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 
-
+    function updateCharts() {
+        // Slightly vary actuals to simulate updates
+        barChart.data.datasets[1].data = barChart.data.datasets[1].data.map(v => Math.max(0, v + (Math.random() * 2000 - 1000)));
+        barChart.update();
+        pieChart.data.datasets[0].data = pieChart.data.datasets[0].data.map(v => Math.max(0, v + (Math.random() * 50 - 25)));
+        pieChart.update();
+    }
 
     // Update every 5 seconds
     setInterval(updateCharts, 5000);

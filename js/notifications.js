@@ -102,6 +102,31 @@ class NotificationSystem {
             this.updateNotificationPanel();
         }, 30000); // Poll every 30 seconds
     }
+
+    static show(message, type = 'info') {
+        const panel = document.querySelector('.notification-panel');
+        const list = document.getElementById('notification-list');
+        if (!panel || !list) return;
+        const id = Math.random().toString(36).substr(2, 9);
+        const item = document.createElement('div');
+        item.className = `notification-item ${type}`;
+        item.innerHTML = `
+            <strong>${type.toUpperCase()}</strong>
+            <p>${message}</p>
+            <small>${new Date().toLocaleString()}</small>
+        `;
+        list.prepend(item);
+        panel.style.display = 'block';
+        const badge = document.querySelector('.notification-badge');
+        if (badge) {
+            const current = parseInt(badge.textContent || '0', 10) || 0;
+            badge.textContent = String(current + 1);
+            badge.style.display = 'block';
+        }
+        setTimeout(() => {
+            if (item && item.parentNode) item.parentNode.removeChild(item);
+        }, 5000);
+    }
 }
 
 // Initialize notification system when DOM is loaded

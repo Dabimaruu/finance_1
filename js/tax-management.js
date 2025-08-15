@@ -2,39 +2,43 @@ class TaxManagementAPI {
     static async fetchTaxSummary() {
         const res = await fetch('/api/tax');
         const data = await res.json();
-        // Map to expected format if needed
-        // Calculate totals
         const taxableSales = (data.taxableSales || []);
         const deductibleMaterial = (data.deductibleMaterial || []);
         const deductiblePayroll = (data.deductiblePayroll || []);
         const totalTaxableSales = taxableSales.reduce((sum, s) => sum + (s.total_amount || 0), 0);
         const totalDeductibleMaterial = deductibleMaterial.reduce((sum, d) => sum + (d.total_value || 0), 0);
         const totalDeductiblePayroll = deductiblePayroll.reduce((sum, p) => sum + (p.net_pay || 0), 0);
+        const totalTaxLiability = data.totalTaxLiability || totalTaxableSales * 0.1;
         return {
             totalTaxableSales,
             totalDeductibleMaterial,
             totalDeductiblePayroll,
-            totalTaxLiability: totalTaxableSales * 0.1, // Example: 10% tax
-            paidTaxes: 0, // Fill if you have data
-            remainingTaxes: totalTaxableSales * 0.1, // Example
-            nextPaymentDue: null,
-            effectiveRate: null,
-            yearOverYearChange: null,
-            lastUpdated: new Date().toISOString(),
-            availableCredits: 0
+            totalTaxLiability,
+            paidTaxes: data.paidTaxes || 0,
+            remainingTaxes: data.remainingTaxes || totalTaxLiability,
+            nextPaymentDue: data.nextPaymentDue,
+            effectiveRate: data.effectiveRate,
+            yearOverYearChange: data.yearOverYearChange,
+            lastUpdated: data.lastUpdated,
+            availableCredits: data.availableCredits || 0
         };
     }
 
     static async fetchTaxCalendar() {
         const res = await fetch('/api/tax');
         const data = await res.json();
-        return data.taxableSales || [];
+        return (data.taxableSales || []).map(s => ({
+            date: s.order_date,
+            type: 'VAT',
+            amount: s.total_amount * 0.1,
+            status: s.payment_status
+        }));
     }
 
     static async fetchTaxLiabilities() {
         const res = await fetch('/api/tax');
         const data = await res.json();
-        return data.taxableSales || [];
+        return { total: data.totalTaxLiability || 0, remaining: data.remainingTaxes || 0 };
     }
 
     static async fetchTaxTransactions() {
@@ -119,33 +123,29 @@ class TaxManagementManager {
     async loadTaxOverview() {
         try {
             const summaryData = await TaxManagementAPI.fetchTaxSummary();
-            // Total Tax Liability
             document.getElementById('total-tax-liability').innerHTML = `
-                <div class=\"metric-value\">$${summaryData.totalTaxLiability.toLocaleString()}</div>
-                <div class=\"metric-subtext\">
-                    <span class=\"paid\">Taxable Sales: $${summaryData.totalTaxableSales.toLocaleString()}</span>
-                    <span class=\"separator\">|</span>
-                    <span class=\"remaining\">Deductible Expenses: $${(summaryData.totalDeductibleMaterial + summaryData.totalDeductiblePayroll).toLocaleString()}</span>
+                <div class="metric-value">$${summaryData.totalTaxLiability.toLocaleString()}</div>
+                <div class="metric-subtext">
+                    <span class="paid">Taxable Sales: $${summaryData.totalTaxableSales.toLocaleString()}</span>
+                    <span class="separator">|</span>
+                    <span class="remaining">Deductible Expenses: $${(summaryData.totalDeductibleMaterial + summaryData.totalDeductiblePayroll).toLocaleString()}</span>
                 </div>
             `;
 
-            // Effective Tax Rate (example: tax liability / taxable sales)
             const effectiveRate = summaryData.totalTaxableSales ? (summaryData.totalTaxLiability / summaryData.totalTaxableSales) * 100 : 0;
             document.getElementById('effective-tax-rate').innerHTML = `
-                <div class=\"metric-value\">${effectiveRate.toFixed(1)}%</div>
-                <div class=\"metric-trend ${effectiveRate < 25 ? 'positive' : 'negative'}\">${effectiveRate < 25 ? 'Below' : 'Above'} Average</div>
+                <div class="metric-value">${effectiveRate.toFixed(1)}%</div>
+                <div class="metric-trend ${effectiveRate < 25 ? 'positive' : 'negative'}">${effectiveRate < 25 ? 'Below' : 'Above'} Average</div>
             `;
 
-            // Next Filing (not implemented, placeholder)
             document.getElementById('next-filing').innerHTML = `
-                <div class=\"metric-value\">-</div>
-                <div class=\"metric-subtext\">No data</div>
+                <div class="metric-value">${summaryData.nextPaymentDue || '-'}</div>
+                <div class="metric-subtext">Next Payment Due</div>
             `;
 
-            // Tax Credits (not implemented, placeholder)
             document.getElementById('tax-credits').innerHTML = `
-                <div class=\"metric-value\">$0</div>
-                <div class=\"metric-subtext\">Available Credits</div>
+                <div class="metric-value">$${(summaryData.availableCredits || 0).toLocaleString()}</div>
+                <div class="metric-subtext">Available Credits</div>
             `;
         } catch (error) {
             console.error('Error loading tax overview:', error);
@@ -155,7 +155,48 @@ class TaxManagementManager {
 
     async loadTaxCalendar() {
         try {
-            // (Removed broken/duplicate code)
+            const items = await TaxManagementAPI.fetchTaxCalendar();
+            const deadlinesEl = document.getElementById('tax-deadlines');
+            const filingStatusEl = document.getElementById('filing-status');
+            deadlinesEl.innerHTML = `
+                <div class="tax-calendar">
+                    ${items.map(ev => `
+                        <div class="tax-event ${ev.status}">
+                            <div class="event-header">
+                                <h3>${ev.type}</h3>
+                                <span class="event-amount">$${ev.amount.toLocaleString()}</span>
+                            </div>
+                            <div class="event-details">
+                                <span class="due-date">Due: ${new Date(ev.date).toLocaleDateString()}</span>
+                                <span class="status-badge ${ev.status}">${ev.status}</span>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+
+            filingStatusEl.innerHTML = `
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Type</th>
+                            <th>Amount</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${items.slice(0, 5).map(ev => `
+                            <tr>
+                                <td>${new Date(ev.date).toLocaleDateString()}</td>
+                                <td>${ev.type}</td>
+                                <td>$${ev.amount.toLocaleString()}</td>
+                                <td><span class="status-badge ${ev.status}">${ev.status}</span></td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
         } catch (error) {
             console.error('Error loading tax calendar:', error);
             NotificationSystem.show('Failed to load tax calendar', 'error');
@@ -166,7 +207,7 @@ class TaxManagementManager {
         try {
             const summaryData = await TaxManagementAPI.fetchTaxSummary();
             document.getElementById('tax-categories').innerHTML = `
-                <table class=\"data-table\">
+                <table class="data-table">
                     <thead>
                         <tr>
                             <th>Category</th>
@@ -199,7 +240,6 @@ class TaxManagementManager {
         try {
             const transactions = await TaxManagementAPI.fetchTaxTransactions();
             
-            // Recent Transactions
             document.getElementById('tax-transactions').innerHTML = `
                 <div class="transaction-list">
                     ${transactions.map(tx => `
@@ -229,7 +269,6 @@ class TaxManagementManager {
                 </div>
             `;
 
-            // Filing History (using the same transaction data for demonstration)
             document.getElementById('filing-history').innerHTML = `
                 <div class="history-list">
                     <table class="data-table compact">

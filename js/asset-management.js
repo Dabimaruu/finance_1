@@ -2,38 +2,38 @@ class AssetManagementAPI {
     static async fetchAssetSummary() {
         const res = await fetch('/api/assets');
         const data = await res.json();
-        // Aggregate as needed
+        const s = data.assetSummary || {};
         return {
-            totalAssets: data.assets?.length || 0,
-            netBookValue: null,
-            totalDepreciation: null,
-            assetCount: data.assets?.length || 0,
-            maintenanceDue: null
+            totalAssets: s.totalValue || 0,
+            netBookValue: (s.totalValue || 0) - ((data.assetList || []).reduce((sum, a) => sum + (a.depreciation || 0), 0)),
+            totalDepreciation: (data.assetList || []).reduce((sum, a) => sum + (a.depreciation || 0), 0),
+            assetCount: s.totalAssets || 0,
+            maintenanceDue: (data.maintenanceSchedule || []).length
         };
     }
 
     static async fetchAssetCategories() {
         const res = await fetch('/api/assets');
         const data = await res.json();
-        // Map to categories if needed
-        return data.assets || [];
+        return data.assetCategories || [];
     }
 
     static async fetchAssetList() {
         const res = await fetch('/api/assets');
         const data = await res.json();
-    // Only return capital items (category_id === 'fixed_asset')
-    return (data.assets || []).filter(item => item.category_id === 'fixed_asset');
+        return data.assetList || [];
     }
 
     static async fetchRecentActivities() {
-        // Not implemented, return empty or fetch if available
-        return [];
+        const res = await fetch('/api/assets');
+        const data = await res.json();
+        return data.recentActivities || [];
     }
 
     static async fetchMaintenanceSchedule() {
-        // Not implemented, return empty or fetch if available
-        return [];
+        const res = await fetch('/api/assets');
+        const data = await res.json();
+        return data.maintenanceSchedule || [];
     }
 }
 
@@ -112,7 +112,7 @@ class AssetManagementManager {
                     ${categories.map(category => `
                         <div class="category-card">
                             <div class="category-header">
-                                <h3>${category.name}</h3>
+                                <h3>${category.category}</h3>
                                 <span class="asset-count">${category.count} assets</span>
                             </div>
                             <div class="category-details">
@@ -122,7 +122,7 @@ class AssetManagementManager {
                                 </div>
                                 <div class="detail">
                                     <span class="label">Depreciation:</span>
-                                    <span class="value">$${category.depreciation.toLocaleString()}</span>
+                                    <span class="value">$${(category.depreciation || 0).toLocaleString()}</span>
                                 </div>
                             </div>
                         </div>
@@ -136,15 +136,15 @@ class AssetManagementManager {
 
     async updateAssetList() {
         try {
-            const assets = await AssetManagementAPI.fetchAssets();
+            const assets = await AssetManagementAPI.fetchAssetList();
             const listDiv = document.getElementById('asset-list');
             
             listDiv.innerHTML = `
                 <div class="asset-filters">
                     <button class="filter-btn active" data-status="all">All</button>
-                    <button class="filter-btn" data-status="Active">Active</button>
-                    <button class="filter-btn" data-status="Maintenance">Maintenance</button>
-                    <button class="filter-btn" data-status="Disposed">Disposed</button>
+                    <button class="filter-btn" data-status="active">Active</button>
+                    <button class="filter-btn" data-status="maintenance">Maintenance</button>
+                    <button class="filter-btn" data-status="disposed">Disposed</button>
                 </div>
                 <table class="data-table">
                     <thead>
@@ -152,31 +152,24 @@ class AssetManagementManager {
                             <th>Asset ID</th>
                             <th>Name</th>
                             <th>Category</th>
-                            <th>Purchase Date</th>
-                            <th>Cost</th>
-                            <th>Current Value</th>
+                            <th>Value</th>
                             <th>Status</th>
-                            <th>Location</th>
                         </tr>
                     </thead>
                     <tbody>
                         ${assets.map(asset => `
                             <tr class="asset-row" data-status="${asset.status}">
-                                <td>${asset.id}</td>
+                                <td>${asset.asset_id}</td>
                                 <td>${asset.name}</td>
                                 <td>${asset.category}</td>
-                                <td>${new Date(asset.purchaseDate).toLocaleDateString()}</td>
-                                <td>$${asset.cost.toLocaleString()}</td>
-                                <td>$${asset.currentValue.toLocaleString()}</td>
+                                <td>$${asset.value.toLocaleString()}</td>
                                 <td><span class="status-badge ${asset.status.toLowerCase()}">${asset.status}</span></td>
-                                <td>${asset.location}</td>
                             </tr>
                         `).join('')}
                     </tbody>
                 </table>
             `;
 
-            // Add event listeners for asset filters
             const filters = listDiv.querySelectorAll('.filter-btn');
             filters.forEach(btn => {
                 btn.addEventListener('click', () => {
@@ -209,8 +202,8 @@ class AssetManagementManager {
                         <div class="activity-item">
                             <div class="activity-icon ${activity.type.toLowerCase()}">
                                 <i class="fas ${
-                                    activity.type === 'Maintenance' ? 'fa-tools' :
-                                    activity.type === 'Disposal' ? 'fa-trash-alt' :
+                                    activity.type === 'maintenance' ? 'fa-tools' :
+                                    activity.type === 'disposal' ? 'fa-trash-alt' :
                                     'fa-info-circle'
                                 }"></i>
                             </div>
@@ -222,9 +215,9 @@ class AssetManagementManager {
                                 <div class="activity-asset">${activity.asset}</div>
                                 <div class="activity-description">${activity.description}</div>
                                 <div class="activity-amount">
-                                    ${activity.cost ? 
-                                        `Cost: $${activity.cost.toLocaleString()}` : 
-                                        `Amount: $${activity.amount.toLocaleString()}`
+                                    ${activity.amount ? 
+                                        `Amount: $${activity.amount.toLocaleString()}` : 
+                                        ''
                                     }
                                 </div>
                             </div>
@@ -255,15 +248,15 @@ class AssetManagementManager {
                             <div class="maintenance-details">
                                 <div class="detail">
                                     <i class="fas fa-calendar"></i>
-                                    ${new Date(item.dueDate).toLocaleDateString()}
+                                    ${new Date(item.date).toLocaleDateString()}
                                 </div>
                                 <div class="detail">
                                     <i class="fas fa-tools"></i>
-                                    ${item.type}
+                                    Maintenance
                                 </div>
                                 <div class="detail">
                                     <i class="fas fa-money-bill"></i>
-                                    $${item.estimatedCost.toLocaleString()}
+                                    $${(item.amount || 0).toLocaleString()}
                                 </div>
                             </div>
                         </div>
