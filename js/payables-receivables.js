@@ -1,23 +1,19 @@
 class PayablesReceivablesAPI {
     static async getSummary() {
-        // Fetch summary from backend
         const res = await fetch('/api/payables-receivables');
         const data = await res.json();
-        // You may need to compute trends/netPosition on frontend or extend backend
         return {
             totalReceivables: data.accountsReceivable?.reduce((sum, ar) => sum + (ar.total_amount || 0), 0) || 0,
             totalPayables: data.accountsPayable?.reduce((sum, ap) => sum + (ap.total_value || 0), 0) || 0,
             netPosition: (data.accountsReceivable?.reduce((sum, ar) => sum + (ar.total_amount || 0), 0) || 0) - (data.accountsPayable?.reduce((sum, ap) => sum + (ap.total_value || 0), 0) || 0),
-            receivablesTrend: '+0.0%', // Placeholder, implement trend logic if needed
+            receivablesTrend: '+0.0%',
             payablesTrend: '+0.0%'
         };
     }
 
     static async getAgingAnalysis() {
-        // Fetch AR/AP and group by due date (implement backend for real aging if needed)
         const res = await fetch('/api/payables-receivables');
         const data = await res.json();
-        // Placeholder: all as 'current'. For real aging, backend should return buckets.
         return {
             receivables: { current: data.accountsReceivable?.reduce((sum, ar) => sum + (ar.total_amount || 0), 0) || 0 },
             payables: { current: data.accountsPayable?.reduce((sum, ap) => sum + (ap.total_value || 0), 0) || 0 }
@@ -25,23 +21,23 @@ class PayablesReceivablesAPI {
     }
 
     static async getOutstandingInvoices() {
-        // Fetch AR invoices from backend
         const res = await fetch('/api/payables-receivables');
         const data = await res.json();
-        // Map to expected format
-        return [
-            ...(data.procurementSalesOrders || []).filter(order => order.payment_status !== 'paid'),
-            ...(data.crmSalesOrders || []).filter(order => order.payment_status !== 'paid')
-        ];
+        return (data.accountsReceivable || []).map(ar => ({
+            id: ar.order_id,
+            customer: ar.customer_name,
+            amount: ar.total_amount,
+            dueDate: ar.order_date,
+            status: ar.payment_status
+        }));
     }
 
     static async getPendingPayments() {
-        // Fetch AP payments from backend
         const res = await fetch('/api/payables-receivables');
         const data = await res.json();
         return (data.accountsPayable || []).map(ap => ({
-            id: ap.shipment_id || ap.order_id,
-            vendor: ap.material_name || ap.vendor_name,
+            id: ap.shipment_id,
+            vendor: ap.material_name,
             amount: ap.total_value,
             dueDate: ap.date_shipped,
             status: ap.status || 'pending'
@@ -49,12 +45,10 @@ class PayablesReceivablesAPI {
     }
 
     static async getPaymentSchedule() {
-        // For now, reuse pending payments as schedule (customize as needed)
         return await this.getPendingPayments();
     }
 
     static async getRecentTransactions() {
-        // For now, use AR and AP as recent transactions (customize as needed)
         const res = await fetch('/api/payables-receivables');
         const data = await res.json();
         const arTx = (data.accountsReceivable || []).map(ar => ({
@@ -65,11 +59,11 @@ class PayablesReceivablesAPI {
             entity: ar.customer_name
         }));
         const apTx = (data.accountsPayable || []).map(ap => ({
-            id: ap.shipment_id || ap.order_id,
+            id: ap.shipment_id,
             date: ap.date_shipped,
             type: 'payment_sent',
             amount: ap.total_value,
-            entity: ap.material_name || ap.vendor_name
+            entity: ap.material_name
         }));
         return [...arTx, ...apTx].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 10);
     }
@@ -82,17 +76,13 @@ class PayablesReceivablesManager {
     }
 
     initializeEventListeners() {
-        // New Invoice button
         document.querySelector('.card-actions .primary').addEventListener('click', () => {
-            // Implement new invoice creation
             NotificationSystem.show('New invoice creation form opened', 'info');
         });
 
-        // Filter buttons
         document.querySelectorAll('.action-btn').forEach(btn => {
             if (!btn.classList.contains('primary')) {
                 btn.addEventListener('click', () => {
-                    // Implement filtering
                     NotificationSystem.show('Filters applied', 'info');
                 });
             }
@@ -115,7 +105,6 @@ class PayablesReceivablesManager {
             const data = await PayablesReceivablesAPI.getSummary();
             const schedule = await PayablesReceivablesAPI.getPaymentSchedule();
 
-            // Total Receivables
             document.getElementById('total-receivables').innerHTML = `
                 <div class="metric-value">$${this.formatNumber(data.totalReceivables)}</div>
                 <div class="metric-trend ${data.receivablesTrend.startsWith('+') ? 'positive' : 'negative'}">
@@ -123,7 +112,6 @@ class PayablesReceivablesManager {
                 </div>
             `;
 
-            // Total Payables
             document.getElementById('total-payables').innerHTML = `
                 <div class="metric-value">$${this.formatNumber(data.totalPayables)}</div>
                 <div class="metric-trend ${data.payablesTrend.startsWith('-') ? 'positive' : 'negative'}">
@@ -131,7 +119,6 @@ class PayablesReceivablesManager {
                 </div>
             `;
 
-            // Net Position
             document.getElementById('net-position').innerHTML = `
                 <div class="metric-value">$${this.formatNumber(data.netPosition)}</div>
                 <div class="metric-trend ${data.netPosition > 0 ? 'positive' : 'negative'}">
@@ -139,9 +126,8 @@ class PayablesReceivablesManager {
                 </div>
             `;
 
-            // Due This Week
             const dueThisWeek = schedule.filter(item => {
-                const itemDate = new Date(item.date);
+                const itemDate = new Date(item.dueDate || item.date);
                 const today = new Date();
                 const nextWeek = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
                 return itemDate >= today && itemDate <= nextWeek;
@@ -162,11 +148,7 @@ class PayablesReceivablesManager {
     async loadAgingAnalysis() {
         try {
             const data = await PayablesReceivablesAPI.getAgingAnalysis();
-            
-            // AR Aging
             document.getElementById('ar-aging').innerHTML = this.createAgingChart(data.receivables, 'Receivables');
-
-            // AP Aging
             document.getElementById('ap-aging').innerHTML = this.createAgingChart(data.payables, 'Payables');
         } catch (error) {
             console.error('Error loading aging analysis:', error);
@@ -209,7 +191,6 @@ class PayablesReceivablesManager {
 
     async loadOutstandingInvoices() {
         try {
-            const ar = await PayablesReceivablesAPI.fetchAR();
             const invoices = await PayablesReceivablesAPI.getOutstandingInvoices();
             document.getElementById('ar-invoices').innerHTML = `
                 <table class="data-table">
@@ -252,7 +233,6 @@ class PayablesReceivablesManager {
 
     async loadPendingPayments() {
         try {
-            const ap = await PayablesReceivablesAPI.fetchAP();
             const payments = await PayablesReceivablesAPI.getPendingPayments();
             document.getElementById('ap-payments').innerHTML = `
                 <table class="data-table">
@@ -299,14 +279,14 @@ class PayablesReceivablesManager {
             document.getElementById('payment-schedule').innerHTML = `
                 <div class="schedule-list">
                     ${schedule.map(item => `
-                        <div class="schedule-item ${item.type}">
-                            <div class="schedule-date">${this.formatDate(item.date)}</div>
+                        <div class="schedule-item ${'payable'}">
+                            <div class="schedule-date">${this.formatDate(item.dueDate || item.date)}</div>
                             <div class="schedule-details">
-                                <div class="schedule-description">${item.description}</div>
+                                <div class="schedule-description">${item.vendor || item.description}</div>
                                 <div class="schedule-amount">$${this.formatNumber(item.amount)}</div>
                             </div>
                             <div class="schedule-type">
-                                <i class="fas fa-${item.type === 'payable' ? 'arrow-up' : 'arrow-down'}"></i>
+                                <i class="fas fa-${'arrow-up'}"></i>
                             </div>
                         </div>
                     `).join('')}
@@ -364,7 +344,4 @@ class PayablesReceivablesManager {
 // Add styles and DOMContentLoaded logic as needed
 document.addEventListener('DOMContentLoaded', () => {
     window.payRecManager = new PayablesReceivablesManager();
-});
-document.addEventListener('DOMContentLoaded', () => {
-    new PayablesReceivablesManager();
 });

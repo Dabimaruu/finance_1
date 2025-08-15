@@ -19,8 +19,12 @@ class BudgetingAPI {
     static async fetchDepartmentBudgets() {
         const res = await fetch('/api/budgeting');
         const data = await res.json();
-        // Map to department budgets if needed
-        return data.budget || [];
+        return (data.budget || []).map(b => ({
+            department: b.department,
+            budget: b.budget_amount || 0,
+            spent: b.actual_amount || 0,
+            remaining: (b.budget_amount || 0) - (b.actual_amount || 0)
+        }));
     }
 
     static async fetchBudgetActual() {
@@ -93,7 +97,7 @@ class BudgetingManager {
                 </div>
                 <div class="budget-progress">
                     <div class="progress-bar">
-                        <div class="progress" style="width: ${(data.allocated/data.totalBudget * 100)}%"></div>
+                        <div class="progress" style="width: ${(data.totalBudget ? (data.allocated/data.totalBudget * 100) : 0)}%"></div>
                     </div>
                 </div>
             `;
@@ -119,7 +123,7 @@ class BudgetingManager {
                             </div>
                             <div class="budget-progress">
                                 <div class="progress-bar">
-                                    <div class="progress" style="width: ${(dept.spent/dept.budget * 100)}%"></div>
+                                    <div class="progress" style="width: ${(dept.budget ? (dept.spent/dept.budget * 100) : 0)}%"></div>
                                 </div>
                             </div>
                             <div class="dept-details">
